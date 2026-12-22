@@ -27,6 +27,10 @@ FRED = {
     "fred_dgs10": "DGS10",
     "fred_dolar_endeks": "DTWEXBGS",
 }
+FRED_YEDEK = {
+    "fred_brent": "BZ=F",
+    "fred_dgs10": "^TNX",
+}
 FIYATLAR = {
     "altin": "GC=F",
     "eurusd": "EURUSD=X",
@@ -46,7 +50,8 @@ def retry(fn, n=3, bekle=6):
             return fn()
         except Exception as e:
             son = e
-            time.sleep(bekle * (i + 1))
+            if i < n - 1:
+                time.sleep(bekle * (i + 1))
     raise son
 
 
@@ -58,6 +63,12 @@ def safe(name, fn):
         notes.append(f"{name}: {type(e).__name__}: {str(e)[:90]}")
 
 
+def ortalama(v, ad):
+    if not v:
+        raise ValueError(f"{ad}: bos veri")
+    return round(sum(v) / len(v), 4)
+
+
 def gdelt(q):
     def f():
         r = requests.get(
@@ -65,9 +76,18 @@ def gdelt(q):
             params={"query": q, "mode": "timelinevol",
                     "format": "json", "timespan": "7d"},
             headers=UA, timeout=60)
-        data = r.json()["timeline"][0]["data"]
-        v = [d["value"] for d in data][-24:]
-        return round(sum(v) / len(v), 4)
+        if r.status_code == 429:
+            time.sleep(15)
+            raise RuntimeError("429 limit")
+        r.raise_for_status()
+        txt = r.text.strip()
+        if not txt.startswith("{"):
+            raise ValueError(f"JSON degil: {txt[:60]!r}")
+        tl = r.json().get("timeline") or []
+        if not tl:
+            raise ValueError("timeline bos")
+        v = [d["value"] for d in tl[0]["data"]][-24:]
+        return ortalama(v, "gdelt")
     return f
 
 
@@ -78,20 +98,42 @@ def no2(lat, lon):
             params={"latitude": lat, "longitude": lon,
                     "hourly": "nitrogen_dioxide",
                     "past_days": 3, "forecast_days": 1},
-            timeout=60)
+            headers=UA, timeout=60)
+        r.raise_for_status()
         v = [x for x in r.json()["hourly"]["nitrogen_dioxide"]
              if x is not None][-24:]
-        return round(sum(v) / len(v), 2)
+        return round(ortalama(v, "no2"), 2)
     return f
 
 
-def fred(sid):
+def yf_son(ticker):
+    import yfinance as yf
+    s = yf.download(ticker, period="1mo", progress=False,
+                    auto_adjust=True)["Close"].squeeze().dropna()
+    if s.empty:
+        raise ValueError(f"{ticker} bos")
+    return float(s.iloc[-1])
+
+
+def fred(sid, ad):
     def f():
-        r = requests.get("https://fred.stlouisfed.org/graph/fredgraph.csv",
-                         params={"id": sid}, headers=UA, timeout=90)
-        df = pd.read_csv(io.StringIO(r.text))
-        s = pd.to_numeric(df.iloc[:, 1], errors="coerce").dropna()
-        return float(s.iloc[-1])
+        try:
+            r = requests.get(
+                "https://fred.stlouisfed.org/graph/fredgraph.csv",
+                params={"id": sid}, headers=UA, timeout=(15, 45))
+            r.raise_for_status()
+            df = pd.read_csv(io.StringIO(r.text))
+            s = pd.to_numeric(df.iloc[:, 1], errors="coerce").dropna()
+            if s.empty:
+                raise ValueError("FRED bos seri")
+            return float(s.iloc[-1])
+        except Exception as e:
+            yedek = FRED_YEDEK.get(ad)
+            if not yedek:
+                raise
+            v = yf_son(yedek)
+            notes.append(f"{ad}: FRED yok ({type(e).__name__}), yfinance {yedek} kullanildi")
+            return v
     return f
 
 
@@ -101,6 +143,8 @@ def fiyatlari_al():
         try:
             s = yf.download(t, period="1mo", progress=False,
                             auto_adjust=True)["Close"].squeeze().dropna()
+            if len(s) < 6:
+                raise ValueError("yetersiz veri")
             row[k] = round(float(s.iloc[-1]), 4)
             pch[k] = (round(float(s.iloc[-1] / s.iloc[-2] - 1) * 100, 2),
                       round(float(s.iloc[-1] / s.iloc[-6] - 1) * 100, 2))
@@ -132,7 +176,7 @@ def rapor(h):
             print(f"  {k:8s} veri yok")
 
     print("\nSinyaller (bugun | z-skoru)")
-    sinyaller = [c for c in h.columns if c != "tarih" and c not in FIYATLAR]
+    sinyaller = [c for c in row if c != "tarih" and c not in FIYATLAR]
     for c in sinyaller:
         v = row.get(c)
         if v is None or pd.isna(v):
@@ -160,7 +204,7 @@ def main():
     for s, (la, lo) in SEHIRLER.items():
         safe(f"no2_{s}", no2(la, lo))
     for k, sid in FRED.items():
-        safe(k, fred(sid))
+        safe(k, fred(sid, k))
     try:
         fiyatlari_al()
     except Exception as e:
