@@ -1,153 +1,138 @@
-"""
-Coklu sinyal -> altin / EURUSD / DXY / USDTRY olasiliksal tahmin iskeleti.
-Kurulum: pip install requests pandas numpy yfinance scikit-learn websockets
-Calistirma:
-  python sinyal_sistemi.py --demo      # sentetik veriyle boru hattini test eder
-  python sinyal_sistemi.py             # gercek veri (internet gerekir)
-  python sinyal_sistemi.py --ais-topla # AIS sayaci (arka planda calistirilir)
-Cikti kesin tahmin degil; olasilik + belirsizlik araligi + gecmis dogruluk uretir.
-"""
-import sys, os, io, json, asyncio, datetime as dt
-import numpy as np, pandas as pd
+import os, io, json, asyncio, datetime as dt
+import requests
+import pandas as pd
 
-HORIZON = 5
-TARGETS = {"altin": "GC=F", "EURUSD": "EURUSD=X", "DXY": "DX-Y.NYB", "USDTRY": "USDTRY=X"}
-SORGU = "(war OR conflict OR missile OR airstrike OR invasion)"
-SEHIRLER = {"Hormuz_Bandar_Abbas": (27.18, 56.27), "Shanghai": (31.23, 121.47), "Istanbul": (41.01, 28.98)}
-AIS_KUTU = [[[24.0, 54.0], [27.5, 60.0]]]  # Hurmuz civari [[lat,lon],[lat,lon]]
-AIS_CSV = "ais_gunluk.csv"
+TODAY = dt.date.today().isoformat()
+HIST = "sinyal_gecmisi.csv"
+UA = {"User-Agent": "Mozilla/5.0 fret-analiz"}
+row = {"tarih": TODAY}
+notes = []
 
-def zskor(s, w=30):
-    return (s - s.rolling(w, min_periods=10).mean()) / s.rolling(w, min_periods=10).std()
 
-def gdelt(mode, timespan="3months"):
-    import requests
-    r = requests.get("https://api.gdeltproject.org/api/v2/doc/doc",
-        params={"query": SORGU, "mode": mode, "timespan": timespan, "format": "json"}, timeout=60)
-    d = pd.DataFrame(r.json()["timeline"][0]["data"])
-    d["date"] = pd.to_datetime(d["date"], format="%Y%m%dT%H%M%SZ").dt.tz_localize(None)
-    return d.set_index("date")["value"].resample("D").agg("sum" if "Vol" in mode else "mean")
+def safe(name, fn):
+    try:
+        v = fn()
+        row[name] = v
+    except Exception as e:
+        row[name] = None
+        notes.append(f"{name}: HATA {type(e).__name__}: {str(e)[:120]}")
 
-def savas_sinyali():
-    vol, tone = gdelt("TimelineVolRaw"), gdelt("TimelineTone")
-    return pd.DataFrame({"haber_hacmi_z": zskor(vol), "haber_tonu_z": zskor(tone)})
 
-def hava_kirliligi(gun=90):
-    import requests
-    out = {}
-    for ad, (lat, lon) in SEHIRLER.items():
-        r = requests.get("https://air-quality-api.open-meteo.com/v1/air-quality",
-            params={"latitude": lat, "longitude": lon, "hourly": "nitrogen_dioxide",
-                    "past_days": min(gun, 92), "forecast_days": 0}, timeout=60).json()
-        s = pd.Series(r["hourly"]["nitrogen_dioxide"], index=pd.to_datetime(r["hourly"]["time"]))
-        out[f"no2_{ad}_z"] = zskor(s.resample("D").mean())
-    return pd.DataFrame(out)
+def gdelt():
+    r = requests.get(
+        "https://api.gdeltproject.org/api/v2/doc/doc",
+        params={"query": "shipping disruption", "mode": "timelinevol",
+                "format": "json", "timespan": "7d"},
+        headers=UA, timeout=40)
+    data = r.json()["timeline"][0]["data"]
+    vals = [d["value"] for d in data]
+    return round(sum(vals[-24:]) / max(len(vals[-24:]), 1), 4)
 
-def arac_satislari():
-    import requests
-    t = requests.get("https://fred.stlouisfed.org/graph/fredgraph.csv?id=TOTALSA", timeout=60).text
-    d = pd.read_csv(io.StringIO(t), parse_dates=[0], index_col=0).iloc[:, 0].astype(float)
-    ch = d.pct_change()
-    ch.index = ch.index + pd.offsets.MonthEnd(1) + pd.Timedelta(days=15)  # yayin gecikmesi payi
-    return pd.DataFrame({"abd_arac_satis_degisim": ch}).resample("D").ffill()
 
-async def _ais_dinle(api_key, dakika=30):
+def no2():
+    r = requests.get(
+        "https://air-quality-api.open-meteo.com/v1/air-quality",
+        params={"latitude": 31.23, "longitude": 121.47,
+                "hourly": "nitrogen_dioxide", "past_days": 3,
+                "forecast_days": 1},
+        timeout=40)
+    v = [x for x in r.json()["hourly"]["nitrogen_dioxide"] if x is not None]
+    return round(sum(v[-24:]) / len(v[-24:]), 2)
+
+
+def fred(series):
+    def f():
+        r = requests.get("https://fred.stlouisfed.org/graph/fredgraph.csv",
+                         params={"id": series}, headers=UA, timeout=40)
+        df = pd.read_csv(io.StringIO(r.text))
+        s = pd.to_numeric(df.iloc[:, 1], errors="coerce").dropna()
+        return float(s.iloc[-1])
+    return f
+
+
+async def ais_run(key):
     import websockets
-    sayac, bitis = set(), dt.datetime.utcnow() + dt.timedelta(minutes=dakika)
+    ids = set()
     async with websockets.connect("wss://stream.aisstream.io/v0/stream") as ws:
-        await ws.send(json.dumps({"APIKey": api_key, "BoundingBoxes": AIS_KUTU,
-                                  "FilterMessageTypes": ["PositionReport"]}))
-        while dt.datetime.utcnow() < bitis:
-            m = json.loads(await ws.recv())
-            sayac.add(m["MetaData"]["MMSI"])
-    return len(sayac)
+        await ws.send(json.dumps({
+            "APIKey": key,
+            "BoundingBoxes": [[[40.95, 28.95], [41.25, 29.2]]],
+            "FilterMessageTypes": ["PositionReport"]}))
+        end = asyncio.get_event_loop().time() + 25
+        while asyncio.get_event_loop().time() < end:
+            try:
+                m = await asyncio.wait_for(ws.recv(), timeout=5)
+            except asyncio.TimeoutError:
+                continue
+            d = json.loads(m)
+            mm = d.get("MetaData", {}).get("MMSI")
+            if mm:
+                ids.add(mm)
+    return len(ids)
 
-def ais_topla(api_key):
-    n = asyncio.run(_ais_dinle(api_key))
-    row = pd.DataFrame({"tarih": [dt.date.today().isoformat()], "benzersiz_gemi": [n]})
-    row.to_csv(AIS_CSV, mode="a", header=not os.path.exists(AIS_CSV), index=False)
 
-def ais_sinyali():
-    d = pd.read_csv(AIS_CSV, parse_dates=["tarih"]).groupby("tarih")["benzersiz_gemi"].mean()
-    return pd.DataFrame({"gemi_trafigi_z": zskor(d)})
+def ais():
+    key = os.environ.get("AISSTREAM_KEY", "")
+    if not key:
+        raise RuntimeError("AISSTREAM_KEY yok")
+    return asyncio.run(ais_run(key))
 
-def fiyatlar(baslangic):
+
+safe("gdelt_gemi", gdelt)
+safe("no2_sanghay", no2)
+safe("fred_brent", fred("DCOILBRENTEU"))
+safe("fred_dgs10", fred("DGS10"))
+safe("ais_bogaz_gemi", ais)
+
+prices = {"altin": "GC=F", "eurusd": "EURUSD=X",
+          "dxy": "DX-Y.NYB", "usdtry": "USDTRY=X"}
+pch = {}
+try:
     import yfinance as yf
-    px = yf.download(list(TARGETS.values()), start=baslangic, progress=False)["Close"]
-    return px.rename(columns={v: k for k, v in TARGETS.items()})
+    for k, t in prices.items():
+        try:
+            s = yf.download(t, period="1mo", progress=False,
+                            auto_adjust=True)["Close"].squeeze().dropna()
+            row[k] = round(float(s.iloc[-1]), 4)
+            pch[k] = (round(float(s.iloc[-1] / s.iloc[-2] - 1) * 100, 2),
+                      round(float(s.iloc[-1] / s.iloc[-6] - 1) * 100, 2))
+        except Exception as e:
+            row[k] = None
+            notes.append(f"{k}: HATA {type(e).__name__}: {str(e)[:100]}")
+except Exception as e:
+    notes.append(f"yfinance: HATA {e}")
 
-def sentetik(n=400, seed=0):
-    rng = np.random.default_rng(seed)
-    idx = pd.bdate_range("2025-01-01", periods=n)
-    X = pd.DataFrame(rng.normal(size=(n, 5)), index=idx,
-        columns=["haber_hacmi_z", "haber_tonu_z", "no2_Hormuz_Bandar_Abbas_z",
-                 "gemi_trafigi_z", "abd_arac_satis_degisim"])
-    px = pd.DataFrame(index=idx)
-    for k, w in {"altin": 0.002, "EURUSD": -0.0005, "DXY": 0.0004, "USDTRY": 0.001}.items():
-        r = rng.normal(0, 0.008, n) + w * X["haber_hacmi_z"].shift(2).fillna(0).values
-        px[k] = 100 * np.exp(np.cumsum(r))
-    return X, px
+if os.path.exists(HIST):
+    h = pd.read_csv(HIST)
+    h = h[h["tarih"] != TODAY]
+    h = pd.concat([h, pd.DataFrame([row])], ignore_index=True)
+else:
+    h = pd.DataFrame([row])
+h.to_csv(HIST, index=False)
 
-def degerlendir(X, px):
-    from sklearn.linear_model import Ridge, LogisticRegression
-    from sklearn.preprocessing import StandardScaler
-    from sklearn.pipeline import make_pipeline
-    rapor = []
-    for hedef in px.columns:
-        ileri = np.log(px[hedef]).diff(HORIZON).shift(-HORIZON)
-        df = X.shift(1).join(ileri.rename("y")).dropna(how="any")  # sinyal 1 gun gecikmeli: sizinti yok
-        if len(df) < 120:
-            continue
-        F, y = df.drop(columns="y"), df["y"]
-        tahmin, p_yukari, gercek = [], [], []
-        adim, egitim_min = 10, int(len(df) * 0.5)
-        for i in range(egitim_min, len(df) - HORIZON, adim):
-            tr = slice(0, i - HORIZON)  # ortusen ufku disla
-            te = slice(i, min(i + adim, len(df)))
-            reg = make_pipeline(StandardScaler(), Ridge(alpha=50)).fit(F.iloc[tr], y.iloc[tr])
-            clf = make_pipeline(StandardScaler(), LogisticRegression(C=0.05)).fit(F.iloc[tr], y.iloc[tr] > 0)
-            tahmin += list(reg.predict(F.iloc[te])); p_yukari += list(clf.predict_proba(F.iloc[te])[:, 1])
-            gercek += list(y.iloc[te])
-        tahmin, p_yukari, gercek = map(np.array, (tahmin, p_yukari, gercek))
-        isabet = np.mean((p_yukari > 0.5) == (gercek > 0))
-        baz = max(np.mean(gercek > 0), 1 - np.mean(gercek > 0))
-        # bootstrap: dogruluk icin guven araligi
-        rng = np.random.default_rng(1)
-        bs = [np.mean(((p_yukari > 0.5) == (gercek > 0))[rng.integers(0, len(gercek), len(gercek))]) for _ in range(1000)]
-        # son gun icin guncel olasilik
-        reg = make_pipeline(StandardScaler(), Ridge(alpha=50)).fit(F, y)
-        clf = make_pipeline(StandardScaler(), LogisticRegression(C=0.05)).fit(F, y > 0)
-        son = X.iloc[[-1]][F.columns].ffill().fillna(0)
-        res = y - reg.predict(F)
-        q = np.quantile(res, [0.1, 0.9]) + reg.predict(son)[0]
-        rapor.append(dict(hedef=hedef, test_n=len(gercek), isabet=round(isabet, 3), baz_oran=round(baz, 3),
-            isabet_90ar=f"{np.quantile(bs, .05):.2f}-{np.quantile(bs, .95):.2f}",
-            guncel_p_yukari=round(clf.predict_proba(son)[0, 1], 3),
-            beklenen_getiri_pct=round(100 * reg.predict(son)[0], 2),
-            aralik_pct=f"{100*q[0]:.2f} .. {100*q[1]:.2f}"))
-    return pd.DataFrame(rapor)
-
-def main():
-    if "--ais-topla" in sys.argv:
-        import os
-        anahtar = os.environ.get("AISSTREAM_KEY") or input("AISStream API anahtari: ").strip()
-        ais_topla(anahtar); return
-    if "--demo" in sys.argv:
-        X, px = sentetik()
+print(f"SINYAL RAPORU - {TODAY}")
+print("Arastirma amaclidir, yatirim tavsiyesi degildir.\n")
+print("Fiyatlar (son | 1g % | 5g %)")
+for k in prices:
+    if k in pch:
+        print(f"  {k:8s} {row[k]} | {pch[k][0]:+} | {pch[k][1]:+}")
     else:
-        bloklar = [savas_sinyali(), hava_kirliligi(), arac_satislari()]
-        try: bloklar.append(ais_sinyali())
-        except Exception: print("AIS verisi yok, atlandi (once --ais-topla calistir).")
-        X = pd.concat(bloklar, axis=1).dropna(how="all")
-        px = fiyatlar(X.index.min() - pd.Timedelta(days=10))
-        X = X.reindex(px.index).ffill(limit=3)
-    pd.set_option("display.width", 200)
-    rapor = degerlendir(X, px)
-    print(rapor.to_string(index=False))
-    if "--demo" not in sys.argv and len(rapor):
-        rapor.insert(0, "tarih", dt.date.today().isoformat())
-        rapor.to_csv("rapor_gecmisi.csv", mode="a", header=not os.path.exists("rapor_gecmisi.csv"), index=False)
-    print("\nUyari: isabet ~ baz_oran ise sinyalin ek bilgisi yok demektir. Yatirim tavsiyesi degildir.")
-
-if __name__ == "__main__":
-    main()
+        print(f"  {k:8s} veri yok")
+print("\nSinyaller (bugun | gecmis ortalamasina gore z)")
+sig = ["gdelt_gemi", "no2_sanghay", "fred_brent", "fred_dgs10", "ais_bogaz_gemi"]
+for c in sig:
+    v = row.get(c)
+    if v is None:
+        print(f"  {c:16s} veri yok")
+        continue
+    s = pd.to_numeric(h[c], errors="coerce").dropna()
+    if len(s) >= 10 and s.std() > 0:
+        z = round((v - s.mean()) / s.std(), 2)
+        print(f"  {c:16s} {v} | z={z}")
+    else:
+        print(f"  {c:16s} {v} | z icin {len(s)}/10 gun")
+print(f"\nBiriken gun sayisi: {len(h)}")
+if notes:
+    print("\nUyarilar:")
+    for n in notes:
+        print("  -", n)
