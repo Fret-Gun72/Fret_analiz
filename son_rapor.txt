@@ -1,0 +1,23 @@
+SINYAL RAPORU - 2026-12-22
+Arastirma amaclidir, yatirim tavsiyesi degildir.
+
+Fiyatlar (son | 1g % | 5g %)
+  altin    3609.3999 | -0.73 | -3.44
+  eurusd   1.071 | +0.28 | -0.31
+  dxy      106.063 | -0.09 | +0.32
+  usdtry   51.4648 | +0.28 | +0.6
+
+Sinyaller (bugun | gecmis ortalamasina gore z)
+  gdelt_gemi       veri yok
+  no2_sanghay      56.38 | z icin 1/10 gun
+  fred_brent       veri yok
+  fred_dgs10       veri yok
+  ais_bogaz_gemi   veri yok
+
+Biriken gun sayisi: 1
+
+Uyarilar:
+  - gdelt_gemi: HATA JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+  - fred_brent: HATA ReadTimeout: HTTPSConnectionPool(host='fred.stlouisfed.org', port=443): Read timed out. (read timeout=40)
+  - fred_dgs10: HATA ReadTimeout: HTTPSConnectionPool(host='fred.stlouisfed.org', port=443): Read timed out. (read timeout=40)
+  - ais_bogaz_gemi: HATA RuntimeError: AISSTREAM_KEY yok
