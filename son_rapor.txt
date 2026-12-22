@@ -1,30 +1,29 @@
-Crumb fetch rate-limited (HTTP 429), continuing without crumb
 SINYAL RAPORU - 2026-12-22
 Arastirma amaclidir, yatirim tavsiyesi degildir.
 
 Fiyatlar (son | 1g % | 5g %)
-  altin    3612.5 | -0.64 | -3.36
+  altin    3608.5 | -0.75 | -3.47
   eurusd   1.0705 | +0.23 | -0.35
-  dxy      106.099 | -0.06 | +0.36
-  usdtry   51.4626 | +0.28 | +0.6
+  dxy      106.122 | -0.04 | +0.38
+  usdtry   51.4628 | +0.28 | +0.6
 
 Sinyaller (bugun | z-skoru)
   gdelt_nakliye        0.0034 | 1/10 gun
-  gdelt_enerji         0.7251 | 1/10 gun
-  gdelt_catisma        veri yok
+  gdelt_enerji         veri yok
+  gdelt_catisma        0.9803 | 1/10 gun
   no2_sanghay          56.38 | 1/10 gun
   no2_guangzhou        45.99 | 1/10 gun
   no2_rotterdam        25.82 | 1/10 gun
   no2_houston          15.4 | 1/10 gun
   no2_mumbai           32.33 | 1/10 gun
-  fred_brent           91.33999633789062 | 1/10 gun
-  fred_dgs10           5.015999794006348 | 1/10 gun
+  fred_brent           91.27999877929688 | 1/10 gun
+  fred_dgs10           5.011000156402588 | 1/10 gun
   fred_dolar_endeks    veri yok
 
 Biriken gun sayisi: 1
 
 Uyarilar:
-  - gdelt_catisma: RuntimeError: 429 limit
+  - gdelt_enerji: RuntimeError: 429 limit
   - fred_brent: FRED yok (ReadTimeout), yfinance BZ=F kullanildi
   - fred_dgs10: FRED yok (ReadTimeout), yfinance ^TNX kullanildi
   - fred_dolar_endeks: ReadTimeout: HTTPSConnectionPool(host='fred.stlouisfed.org', port=443): Read timed out. (read timeout=4
