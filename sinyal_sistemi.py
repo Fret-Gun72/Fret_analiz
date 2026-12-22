@@ -1,16 +1,20 @@
-import io, time, datetime as dt
-import requests
+import io
+import os
+import time
+import datetime as dt
+
 import pandas as pd
+import requests
 
 TODAY = dt.date.today().isoformat()
 HIST = "sinyal_gecmisi.csv"
 UA = {"User-Agent": "Mozilla/5.0 fret-analiz"}
-row = {"tarih": TODAY}
-notes = []
 
 SEHIRLER = {
-    "sanghay": (31.23, 121.47), "guangzhou": (23.13, 113.26),
-    "rotterdam": (51.92, 4.48), "houston": (29.76, -95.37),
+    "sanghay": (31.23, 121.47),
+    "guangzhou": (23.13, 113.26),
+    "rotterdam": (51.92, 4.48),
+    "houston": (29.76, -95.37),
     "mumbai": (19.08, 72.88),
 }
 GDELT_SORGULAR = {
@@ -18,10 +22,21 @@ GDELT_SORGULAR = {
     "gdelt_enerji": "oil supply",
     "gdelt_catisma": "sanctions",
 }
-FRED = {"fred_brent": "DCOILBRENTEU", "fred_dgs10": "DGS10",
-        "fred_dolar_endeks": "DTWEXBGS"}
-FIYATLAR = {"altin": "GC=F", "eurusd": "EURUSD=X",
-            "dxy": "DX-Y.NYB", "usdtry": "USDTRY=X"}
+FRED = {
+    "fred_brent": "DCOILBRENTEU",
+    "fred_dgs10": "DGS10",
+    "fred_dolar_endeks": "DTWEXBGS",
+}
+FIYATLAR = {
+    "altin": "GC=F",
+    "eurusd": "EURUSD=X",
+    "dxy": "DX-Y.NYB",
+    "usdtry": "USDTRY=X",
+}
+
+row = {"tarih": TODAY}
+notes = []
+pch = {}
 
 
 def retry(fn, n=3, bekle=6):
@@ -61,8 +76,9 @@ def no2(lat, lon):
         r = requests.get(
             "https://air-quality-api.open-meteo.com/v1/air-quality",
             params={"latitude": lat, "longitude": lon,
-                    "hourly": "nitrogen_dioxide", "past_days": 3,
-                    "forecast_days": 1}, timeout=60)
+                    "hourly": "nitrogen_dioxide",
+                    "past_days": 3, "forecast_days": 1},
+            timeout=60)
         v = [x for x in r.json()["hourly"]["nitrogen_dioxide"]
              if x is not None][-24:]
         return round(sum(v) / len(v), 2)
@@ -79,16 +95,7 @@ def fred(sid):
     return f
 
 
-for k, q in GDELT_SORGULAR.items():
-    safe(k, gdelt(q))
-    time.sleep(6)
-for s, (la, lo) in SEHIRLER.items():
-    safe(f"no2_{s}", no2(la, lo))
-for k, sid in FRED.items():
-    safe(k, fred(sid))
-
-pch = {}
-try:
+def fiyatlari_al():
     import yfinance as yf
     for k, t in FIYATLAR.items():
         try:
@@ -100,43 +107,65 @@ try:
         except Exception as e:
             row[k] = None
             notes.append(f"{k}: {type(e).__name__}: {str(e)[:80]}")
-except Exception as e:
-    notes.append(f"yfinance: {e}")
 
-if os.path.exists(HIST) if (os := __import__("os")) else False:
-    h = pd.read_csv(HIST)
-    h = h[h["tarih"] != TODAY]
-    h = pd.concat([h, pd.DataFrame([row])], ignore_index=True)
-else:
-    h = pd.DataFrame([row])
-h.to_csv(HIST, index=False)
 
-print(f"SINYAL RAPORU - {TODAY}")
-print("Arastirma amaclidir, yatirim tavsiyesi degildir.\n")
-print("Fiyatlar (son | 1g % | 5g %)")
-for k in FIYATLAR:
-    if k in pch:
-        print(f"  {k:8s} {row[k]} | {pch[k][0]:+} | {pch[k][1]:+}")
+def gecmisi_guncelle():
+    yeni = pd.DataFrame([row])
+    if os.path.exists(HIST):
+        h = pd.read_csv(HIST)
+        h = h[h["tarih"] != TODAY]
+        h = pd.concat([h, yeni], ignore_index=True)
     else:
-        print(f"  {k:8s} veri yok")
+        h = yeni
+    h.to_csv(HIST, index=False)
+    return h
 
-print("\nSinyaller (bugun | z-skoru)")
-sig = [c for c in h.columns
-       if c != "tarih" and c not in FIYATLAR and not c.startswith("gemi_")]
-for c in sig:
-    v = row.get(c)
-    if v is None or pd.isna(v):
-        print(f"  {c:20s} veri yok")
-        continue
-    s = pd.to_numeric(h[c], errors="coerce").dropna()
-    if len(s) >= 10 and s.std() > 0:
-        z = round((v - s.mean()) / s.std(), 2)
-        isaret = " <-- DIKKAT" if abs(z) >= 2 else ""
-        print(f"  {c:20s} {v} | z={z}{isaret}")
-    else:
-        print(f"  {c:20s} {v} | {len(s)}/10 gun")
-print(f"\nBiriken gun sayisi: {len(h)}")
-if notes:
-    print("\nUyarilar:")
-    for n in notes:
-        print("  -", n)
+
+def rapor(h):
+    print(f"SINYAL RAPORU - {TODAY}")
+    print("Arastirma amaclidir, yatirim tavsiyesi degildir.\n")
+    print("Fiyatlar (son | 1g % | 5g %)")
+    for k in FIYATLAR:
+        if k in pch:
+            print(f"  {k:8s} {row[k]} | {pch[k][0]:+} | {pch[k][1]:+}")
+        else:
+            print(f"  {k:8s} veri yok")
+
+    print("\nSinyaller (bugun | z-skoru)")
+    sinyaller = [c for c in h.columns if c != "tarih" and c not in FIYATLAR]
+    for c in sinyaller:
+        v = row.get(c)
+        if v is None or pd.isna(v):
+            print(f"  {c:20s} veri yok")
+            continue
+        s = pd.to_numeric(h[c], errors="coerce").dropna()
+        if len(s) >= 10 and s.std() > 0:
+            z = round((v - s.mean()) / s.std(), 2)
+            isaret = " <-- DIKKAT" if abs(z) >= 2 else ""
+            print(f"  {c:20s} {v} | z={z}{isaret}")
+        else:
+            print(f"  {c:20s} {v} | {len(s)}/10 gun")
+
+    print(f"\nBiriken gun sayisi: {len(h)}")
+    if notes:
+        print("\nUyarilar:")
+        for n in notes:
+            print("  -", n)
+
+
+def main():
+    for k, q in GDELT_SORGULAR.items():
+        safe(k, gdelt(q))
+        time.sleep(6)
+    for s, (la, lo) in SEHIRLER.items():
+        safe(f"no2_{s}", no2(la, lo))
+    for k, sid in FRED.items():
+        safe(k, fred(sid))
+    try:
+        fiyatlari_al()
+    except Exception as e:
+        notes.append(f"yfinance: {e}")
+    rapor(gecmisi_guncelle())
+
+
+main()
