@@ -1,23 +1,30 @@
+Crumb fetch rate-limited (HTTP 429), continuing without crumb
 SINYAL RAPORU - 2026-12-22
 Arastirma amaclidir, yatirim tavsiyesi degildir.
 
 Fiyatlar (son | 1g % | 5g %)
-  altin    3609.3999 | -0.73 | -3.44
-  eurusd   1.071 | +0.28 | -0.31
-  dxy      106.063 | -0.09 | +0.32
-  usdtry   51.4648 | +0.28 | +0.6
+  altin    3612.5 | -0.64 | -3.36
+  eurusd   1.0705 | +0.23 | -0.35
+  dxy      106.099 | -0.06 | +0.36
+  usdtry   51.4626 | +0.28 | +0.6
 
-Sinyaller (bugun | gecmis ortalamasina gore z)
-  gdelt_gemi       veri yok
-  no2_sanghay      56.38 | z icin 1/10 gun
-  fred_brent       veri yok
-  fred_dgs10       veri yok
-  ais_bogaz_gemi   veri yok
+Sinyaller (bugun | z-skoru)
+  gdelt_nakliye        0.0034 | 1/10 gun
+  gdelt_enerji         0.7251 | 1/10 gun
+  gdelt_catisma        veri yok
+  no2_sanghay          56.38 | 1/10 gun
+  no2_guangzhou        45.99 | 1/10 gun
+  no2_rotterdam        25.82 | 1/10 gun
+  no2_houston          15.4 | 1/10 gun
+  no2_mumbai           32.33 | 1/10 gun
+  fred_brent           91.33999633789062 | 1/10 gun
+  fred_dgs10           5.015999794006348 | 1/10 gun
+  fred_dolar_endeks    veri yok
 
 Biriken gun sayisi: 1
 
 Uyarilar:
-  - gdelt_gemi: HATA JSONDecodeError: Expecting value: line 1 column 1 (char 0)
-  - fred_brent: HATA ReadTimeout: HTTPSConnectionPool(host='fred.stlouisfed.org', port=443): Read timed out. (read timeout=40)
-  - fred_dgs10: HATA ReadTimeout: HTTPSConnectionPool(host='fred.stlouisfed.org', port=443): Read timed out. (read timeout=40)
-  - ais_bogaz_gemi: HATA RuntimeError: AISSTREAM_KEY yok
+  - gdelt_catisma: RuntimeError: 429 limit
+  - fred_brent: FRED yok (ReadTimeout), yfinance BZ=F kullanildi
+  - fred_dgs10: FRED yok (ReadTimeout), yfinance ^TNX kullanildi
+  - fred_dolar_endeks: ReadTimeout: HTTPSConnectionPool(host='fred.stlouisfed.org', port=443): Read timed out. (read timeout=4
