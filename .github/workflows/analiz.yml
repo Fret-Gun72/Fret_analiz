@@ -16,8 +16,6 @@ jobs:
         with: { python-version: "3.12", cache: pip }
       - run: pip install -r requirements.txt
       - run: python sinyal_sistemi.py 2>&1 | tee son_rapor.txt
-        env:
-          AISSTREAM_KEY: ${{ secrets.AISSTREAM_KEY }}
       - run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
