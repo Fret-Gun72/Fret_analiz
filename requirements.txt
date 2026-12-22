@@ -1,0 +1,6 @@
+requests
+pandas
+numpy
+yfinance
+scikit-learn
+websockets
