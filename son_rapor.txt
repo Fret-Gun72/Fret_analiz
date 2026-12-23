@@ -1,29 +1,31 @@
-SINYAL RAPORU - 2026-12-22
+SINYAL RAPORU - 2026-12-23
 Arastirma amaclidir, yatirim tavsiyesi degildir.
 
 Fiyatlar (son | 1g % | 5g %)
-  altin    3608.5 | -0.75 | -3.47
-  eurusd   1.0705 | +0.23 | -0.35
-  dxy      106.122 | -0.04 | +0.38
-  usdtry   51.4628 | +0.28 | +0.6
+  altin    3590.6001 | -0.46 | -1.32
+  eurusd   1.067 | -0.34 | -0.83
+  dxy      106.43 | +0.25 | +0.67
+  usdtry   51.4869 | +0.05 | +0.49
 
 Sinyaller (bugun | z-skoru)
-  gdelt_nakliye        0.0034 | 1/10 gun
+  gdelt_nakliye        veri yok
   gdelt_enerji         veri yok
-  gdelt_catisma        0.9803 | 1/10 gun
-  no2_sanghay          56.38 | 1/10 gun
-  no2_guangzhou        45.99 | 1/10 gun
-  no2_rotterdam        25.82 | 1/10 gun
-  no2_houston          15.4 | 1/10 gun
-  no2_mumbai           32.33 | 1/10 gun
-  fred_brent           91.27999877929688 | 1/10 gun
-  fred_dgs10           5.011000156402588 | 1/10 gun
+  gdelt_catisma        veri yok
+  no2_sanghay          67.47 | 2/10 gun
+  no2_guangzhou        39.04 | 2/10 gun
+  no2_rotterdam        23.64 | 2/10 gun
+  no2_houston          14.56 | 2/10 gun
+  no2_mumbai           31.31 | 2/10 gun
+  fred_brent           88.01000213623047 | 2/10 gun
+  fred_dgs10           5.033999919891357 | 2/10 gun
   fred_dolar_endeks    veri yok
 
-Biriken gun sayisi: 1
+Biriken gun sayisi: 2
 
 Uyarilar:
+  - gdelt_nakliye: RuntimeError: 429 limit
   - gdelt_enerji: RuntimeError: 429 limit
+  - gdelt_catisma: RuntimeError: 429 limit
   - fred_brent: FRED yok (ReadTimeout), yfinance BZ=F kullanildi
   - fred_dgs10: FRED yok (ReadTimeout), yfinance ^TNX kullanildi
   - fred_dolar_endeks: ReadTimeout: HTTPSConnectionPool(host='fred.stlouisfed.org', port=443): Read timed out. (read timeout=4
